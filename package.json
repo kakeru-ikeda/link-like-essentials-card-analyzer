@@ -1,0 +1,41 @@
+{
+  "name": "link-like-essentials-card-analyzer",
+  "version": "1.0.0",
+  "description": "AI-powered card effect analyzer for Link-Like Essentials using Amazon Bedrock",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "analyze": "tsx src/index.ts analyze",
+    "analyze:all": "tsx src/index.ts analyze --all",
+    "analyze:cards": "tsx src/index.ts analyze --cards-only",
+    "analyze:accessories": "tsx src/index.ts analyze --accessories-only",
+    "test": "vitest"
+  },
+  "keywords": [
+    "card-game",
+    "ai",
+    "bedrock",
+    "claude",
+    "analyzer"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.713.0",
+    "@neondatabase/serverless": "^0.9.5",
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.7",
+    "pino": "^9.6.0",
+    "pino-pretty": "^13.0.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  }
+}
