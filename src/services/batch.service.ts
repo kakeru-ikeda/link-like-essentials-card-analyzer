@@ -1,185 +1,183 @@
-import { AnalyzerService, AnalyzeOptions } from './analyzer.service.js';
-import { CardRepository } from '../repositories/card.repository.js';
-import { AccessoryRepository } from '../repositories/accessory.repository.js';
+import { TraitAnalyzerService } from './trait-analyzer.service.js';
+import { TargetRepository } from '../repositories/target.repository.js';
 import { logger } from '../utils/logger.js';
-import { sleep } from '../utils/retry.js';
+import { TraitAnalysisType } from '../models/trait-analysis.js';
 
-export interface BatchOptions extends AnalyzeOptions {
-  batchSize?: number;
-  delayMs?: number;
-  cardsOnly?: boolean;
-  accessoriesOnly?: boolean;
+export interface BatchOptions {
+  analysisType?: TraitAnalysisType;
   cardId?: number;
   accessoryId?: number;
+  force?: boolean;
+  dryRun?: boolean;
+  batchSize?: number;
+  delayMs?: number;
 }
 
 /**
- * Batch Service for processing multiple cards/accessories
+ * バッチ処理サービス
  */
 export class BatchService {
-  private analyzerService: AnalyzerService;
-  private cardRepository: CardRepository;
-  private accessoryRepository: AccessoryRepository;
+  private traitAnalyzer: TraitAnalyzerService;
+  private targetRepo: TargetRepository;
 
   constructor() {
-    this.analyzerService = new AnalyzerService();
-    this.cardRepository = new CardRepository();
-    this.accessoryRepository = new AccessoryRepository();
+    this.traitAnalyzer = new TraitAnalyzerService();
+    this.targetRepo = new TargetRepository();
   }
 
   /**
-   * Run batch analysis
+   * バッチ処理実行
    */
   async runBatch(options: BatchOptions = {}): Promise<void> {
     const {
-      batchSize = parseInt(process.env.BATCH_SIZE || '10', 10),
-      delayMs = parseInt(process.env.DELAY_MS || '1000', 10),
-      cardsOnly = false,
-      accessoriesOnly = false,
+      analysisType,
       cardId,
       accessoryId,
+      force = false,
+      dryRun = false,
+      batchSize = 10,
+      delayMs = 1000,
     } = options;
 
-    logger.info('Starting batch analysis', {
-      batchSize,
-      delayMs,
-      cardsOnly,
-      accessoriesOnly,
-    });
+    logger.info({ options }, 'Starting batch analysis');
 
-    // Analyze specific card
+    // 特定カード・アクセサリー指定がある場合
+    if (cardId || accessoryId) {
+      await this.analyzeSingle(
+        analysisType!,
+        cardId,
+        accessoryId,
+        force,
+        dryRun
+      );
+      return;
+    }
+
+    // タイプ指定がない場合は全タイプ実行
+    const types = analysisType
+      ? [analysisType]
+      : [TraitAnalysisType.HEART_COLLECT, TraitAnalysisType.UN_DRAW];
+
+    for (const type of types) {
+      logger.info(`Processing analysis type: ${type}`);
+      await this.analyzeByType(type, { force, dryRun, batchSize, delayMs });
+    }
+
+    logger.info('Batch analysis completed');
+  }
+
+  /**
+   * 特定カード・アクセサリーを分析
+   */
+  private async analyzeSingle(
+    analysisType: TraitAnalysisType,
+    cardId?: number,
+    accessoryId?: number,
+    force: boolean = false,
+    dryRun: boolean = false
+  ): Promise<void> {
     if (cardId) {
-      await this.analyzeSpecificCard(cardId, options);
-      return;
+      const cards = await this.targetRepo.findTargetCards(analysisType);
+      const card = cards.find((c) => c.cardId === cardId);
+      if (!card) {
+        throw new Error(`Card ${cardId} not found in target list`);
+      }
+      await this.traitAnalyzer.analyzeCard(card, analysisType, {
+        force,
+        dryRun,
+      });
+    } else if (accessoryId) {
+      const accessories = await this.targetRepo.findTargetAccessories(
+        analysisType
+      );
+      const accessory = accessories.find((a) => a.accessoryId === accessoryId);
+      if (!accessory) {
+        throw new Error(`Accessory ${accessoryId} not found in target list`);
+      }
+      await this.traitAnalyzer.analyzeAccessory(accessory, analysisType, {
+        force,
+        dryRun,
+      });
     }
-
-    // Analyze specific accessory
-    if (accessoryId) {
-      await this.analyzeSpecificAccessory(accessoryId, options);
-      return;
-    }
-
-    // Analyze all cards
-    if (!accessoriesOnly) {
-      await this.analyzeCards(batchSize, delayMs, options);
-    }
-
-    // Analyze all accessories
-    if (!cardsOnly) {
-      await this.analyzeAccessories(batchSize, delayMs, options);
-    }
-
-    logger.info('Batch analysis complete');
   }
 
   /**
-   * Analyze specific card
+   * タイプ別に全件分析
    */
-  private async analyzeSpecificCard(
-    cardId: number,
-    options: AnalyzeOptions
-  ): Promise<void> {
-    logger.info(`Analyzing specific card: ${cardId}`);
-    const card = await this.cardRepository.getCardWithDetail(cardId);
-
-    if (!card) {
-      throw new Error(`Card ${cardId} not found`);
+  private async analyzeByType(
+    analysisType: TraitAnalysisType,
+    options: {
+      force: boolean;
+      dryRun: boolean;
+      batchSize: number;
+      delayMs: number;
     }
-
-    await this.analyzerService.analyzeCard(card, options);
-  }
-
-  /**
-   * Analyze specific accessory
-   */
-  private async analyzeSpecificAccessory(
-    accessoryId: number,
-    options: AnalyzeOptions
   ): Promise<void> {
-    logger.info(`Analyzing specific accessory: ${accessoryId}`);
-    const accessory =
-      await this.accessoryRepository.getAccessoryById(accessoryId);
+    const { force, dryRun, batchSize, delayMs } = options;
 
-    if (!accessory) {
-      throw new Error(`Accessory ${accessoryId} not found`);
-    }
+    // カード分析
+    const cards = await this.targetRepo.findTargetCards(analysisType);
+    logger.info(`Found ${cards.length} target cards for ${analysisType}`);
 
-    await this.analyzerService.analyzeAccessory(accessory, options);
-  }
-
-  /**
-   * Analyze all cards in batches
-   */
-  private async analyzeCards(
-    batchSize: number,
-    delayMs: number,
-    options: AnalyzeOptions
-  ): Promise<void> {
-    logger.info('Fetching unanalyzed cards...');
-
-    const cards = options.force
-      ? await this.cardRepository.getAllCardsWithDetails()
-      : await this.cardRepository.getUnanalyzedCards(batchSize);
-
-    logger.info(`Found ${cards.length} cards to analyze`);
-
-    let processed = 0;
-    let failed = 0;
-
-    for (const card of cards) {
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
       try {
-        await this.analyzerService.analyzeCard(card, options);
-        processed++;
+        await this.traitAnalyzer.analyzeCard(card, analysisType, {
+          force,
+          dryRun,
+        });
 
-        // Add delay between requests
-        if (delayMs > 0 && processed < cards.length) {
-          logger.debug(`Waiting ${delayMs}ms before next request...`);
-          await sleep(delayMs);
+        // バッチサイズごとに遅延
+        if ((i + 1) % batchSize === 0 && i + 1 < cards.length) {
+          logger.info(
+            `Processed ${i + 1}/${cards.length} cards, waiting ${delayMs}ms...`
+          );
+          await this.delay(delayMs);
         }
       } catch (error) {
-        logger.error(`Failed to analyze card ${card.id}`, error);
-        failed++;
+        logger.error(
+          { error, cardId: card.cardId },
+          `Failed to analyze card ${card.cardId}`
+        );
       }
     }
 
-    logger.info(`Cards processed: ${processed}, failed: ${failed}`);
+    // アクセサリー分析
+    const accessories = await this.targetRepo.findTargetAccessories(
+      analysisType
+    );
+    logger.info(
+      `Found ${accessories.length} target accessories for ${analysisType}`
+    );
+
+    for (let i = 0; i < accessories.length; i++) {
+      const accessory = accessories[i];
+      try {
+        await this.traitAnalyzer.analyzeAccessory(accessory, analysisType, {
+          force,
+          dryRun,
+        });
+
+        // バッチサイズごとに遅延
+        if ((i + 1) % batchSize === 0 && i + 1 < accessories.length) {
+          logger.info(
+            `Processed ${i + 1}/${accessories.length} accessories, waiting ${delayMs}ms...`
+          );
+          await this.delay(delayMs);
+        }
+      } catch (error) {
+        logger.error(
+          { error, accessoryId: accessory.accessoryId },
+          `Failed to analyze accessory ${accessory.accessoryId}`
+        );
+      }
+    }
   }
 
   /**
-   * Analyze all accessories in batches
+   * 遅延処理
    */
-  private async analyzeAccessories(
-    batchSize: number,
-    delayMs: number,
-    options: AnalyzeOptions
-  ): Promise<void> {
-    logger.info('Fetching unanalyzed accessories...');
-
-    const accessories = options.force
-      ? await this.accessoryRepository.getAllAccessories()
-      : await this.accessoryRepository.getUnanalyzedAccessories(batchSize);
-
-    logger.info(`Found ${accessories.length} accessories to analyze`);
-
-    let processed = 0;
-    let failed = 0;
-
-    for (const accessory of accessories) {
-      try {
-        await this.analyzerService.analyzeAccessory(accessory, options);
-        processed++;
-
-        // Add delay between requests
-        if (delayMs > 0 && processed < accessories.length) {
-          logger.debug(`Waiting ${delayMs}ms before next request...`);
-          await sleep(delayMs);
-        }
-      } catch (error) {
-        logger.error(`Failed to analyze accessory ${accessory.id}`, error);
-        failed++;
-      }
-    }
-
-    logger.info(`Accessories processed: ${processed}, failed: ${failed}`);
+  private delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

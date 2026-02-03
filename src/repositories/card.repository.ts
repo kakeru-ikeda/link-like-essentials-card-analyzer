@@ -1,6 +1,5 @@
 import { getDb } from '../config/database.js';
-import { CardWithDetail, CardDetail } from '../models/card.js';
-import { logger } from '../utils/logger.js';
+import { CardWithDetail } from '../models/card.js';
 
 /**
  * Card Repository

@@ -9,9 +9,12 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "analyze": "tsx src/index.ts analyze",
-    "analyze:all": "tsx src/index.ts analyze --all",
-    "analyze:cards": "tsx src/index.ts analyze --cards-only",
-    "analyze:accessories": "tsx src/index.ts analyze --accessories-only",
+    "analyze:heart-collect": "tsx src/index.ts analyze --type heart-collect --",
+    "analyze:heart-collect:force": "tsx src/index.ts analyze --type heart-collect --force",
+    "analyze:un-draw": "tsx src/index.ts analyze --type un-draw --",
+    "analyze:un-draw:force": "tsx src/index.ts analyze --type un-draw --force",
+    "analyze:all": "tsx src/index.ts analyze --",
+    "analyze:all:force": "tsx src/index.ts analyze --force",
     "test": "vitest"
   },
   "keywords": [

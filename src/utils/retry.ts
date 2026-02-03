@@ -24,16 +24,18 @@ export async function retry<T>(
       }
 
       const waitTime = backoff ? delay * Math.pow(2, attempt - 1) : delay;
-      logger.warn(
-        `Attempt ${attempt} failed, retrying in ${waitTime}ms...`,
-        error
-      );
+      logger.warn({ error, attempt, waitTime }, `Attempt ${attempt} failed, retrying in ${waitTime}ms...`);
       await sleep(waitTime);
     }
   }
 
   throw new Error('Retry failed');
 }
+
+/**
+ * Retry with exponential backoff (alias)
+ */
+export const retryWithBackoff = retry;
 
 /**
  * Sleep for a given number of milliseconds

@@ -1,6 +1,5 @@
 import { getDb } from '../config/database.js';
 import { Accessory } from '../models/accessory.js';
-import { logger } from '../utils/logger.js';
 
 /**
  * Accessory Repository
